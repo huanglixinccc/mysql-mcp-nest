@@ -885,20 +885,39 @@ npm run start:prod  # 生产运行
 
 ### 在 Claude Code 中配置
 
-```json
-{
-  "mcpServers": {
-    "mysql": {
-      "command": "node",
-      "args": ["/path/to/mysql-mcp-nest/dist/main.js"],
-      "env": {
-        "DB_HOST": "127.0.0.1",
-        "DB_PORT": "3306",
-        "DB_USER": "root",
-        "DB_PASSWORD": "your_password",
-        "PERMISSION_MODE": "read_write"
-      }
-    }
-  }
-}
+先构建项目：
+
+```bash
+npm run build
+```
+
+使用 `claude mcp add` 命令注册（推荐，写入用户级全局配置）：
+
+```bash
+claude mcp add mysql node /path/to/mysql-mcp-nest/dist/main.js \
+  --scope user \
+  -e DB_HOST=127.0.0.1 \
+  -e DB_PORT=3306 \
+  -e DB_USER=root \
+  -e DB_PASSWORD=your_password \
+  -e DB_DATABASE=your_database \
+  -e PERMISSION_MODE=read_write \
+  -e AUDIT_LOG_ENABLED=true \
+  -e AUDIT_LOG_DIR=/path/to/mysql-mcp-nest/logs
+```
+
+- `--scope user`：写入 `~/.claude.json`，所有项目均可使用
+- `--scope project`：写入当前项目的 `.claude.json`，仅当前项目可用
+
+注册后重启 `claude`，执行 `/mcp` 验证连接状态：
+
+```
+❯ /mcp
+  mysql  connected
+```
+
+连接成功后即可直接使用：
+
+```
+列出 your_database 中的所有表
 ```
