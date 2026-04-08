@@ -55,9 +55,10 @@ export class SchemaService {
   }
 
   async describeTable(database: string, table: string): Promise<TableDescription> {
-    const columns = await this.pool.execute<any[]>('DESCRIBE ??', [table], database);
-    const indexRows = await this.pool.execute<any[]>('SHOW INDEX FROM ??', [table], database);
-    const [createRows] = await this.pool.execute<any[][]>(`SHOW CREATE TABLE \`${table}\``, [], database) as any;
+    const safeName = table.replace(/`/g, '');
+    const columns = await this.pool.execute<any[]>(`DESCRIBE \`${safeName}\``, [], database);
+    const indexRows = await this.pool.execute<any[]>(`SHOW INDEX FROM \`${safeName}\``, [], database);
+    const [createRows] = await this.pool.execute<any[][]>(`SHOW CREATE TABLE \`${safeName}\``, [], database) as any;
 
     const columnInfos: ColumnInfo[] = columns.map((c: any) => ({
       name: c.Field,

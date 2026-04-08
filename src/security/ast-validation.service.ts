@@ -92,9 +92,12 @@ export class AstValidationService {
     if (node.union) {
       return { valid: false, error: 'UNION is not allowed' };
     }
-    // 禁止 INTO OUTFILE
-    if (node.into) {
-      return { valid: false, error: 'INTO OUTFILE/DUMPFILE is not allowed' };
+    // 禁止 INTO OUTFILE/DUMPFILE
+    if (node.into && node.into.position != null) {
+      const pos = String(node.into.position).toLowerCase();
+      if (pos === 'outfile' || pos === 'dumpfile') {
+        return { valid: false, error: 'INTO OUTFILE/DUMPFILE is not allowed' };
+      }
     }
     // 危险函数
     const fnCheck = this.checkDangerousFunctions(node);
@@ -102,8 +105,8 @@ export class AstValidationService {
     // 子查询写操作
     const subCheck = this.checkSubqueryWrites(node);
     if (!subCheck.valid) return subCheck;
-    // 系统库
-    return this.validateSystemDb(node);
+    // 系统库（SELECT 允许读 information_schema）
+    return this.validateSystemDb(node, true);
   }
 
   private validateInsert(node: any, options: ValidationOptions): ValidationResult {
@@ -139,11 +142,13 @@ export class AstValidationService {
     return this.validateSystemDb(node);
   }
 
-  private validateSystemDb(node: any): ValidationResult {
+  private validateSystemDb(node: any, allowReadSystemDb = false): ValidationResult {
     const tables = this.extractTables(node);
     for (const t of tables) {
       if (t.db && SYSTEM_DATABASES.has(t.db.toLowerCase())) {
-        return { valid: false, error: `Access to system database '${t.db}' is not allowed` };
+        if (!allowReadSystemDb) {
+          return { valid: false, error: `Access to system database '${t.db}' is not allowed` };
+        }
       }
     }
     return { valid: true };
