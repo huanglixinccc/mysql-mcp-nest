@@ -7,7 +7,7 @@ import * as crypto from 'crypto';
 /**
  * 审计日志条目结构
  *
- * 面试亮点：sql 字段是可选的（sql?），
+ *  字段是可选的（sql?），
  * 当 AUDIT_LOG_PARAMS=false 时不记录原始 SQL，只记录 sqlHash。
  * 这样既能追溯"执行了什么类型的操作"，又不会把用户数据（如密码、手机号）写入日志文件。
  * 合规要求（GDPR、等保）通常要求日志不能包含明文敏感数据。
@@ -26,16 +26,6 @@ export interface AuditEntry {
 
 /**
  * 审计日志服务
- *
- * 面试亮点：审计日志的核心价值是"事后可追溯"。
- * AI 执行了什么操作、什么时候执行的、成功还是失败、影响了多少行，
- * 这些信息在出现数据异常时是排查的第一手资料。
- *
- * 设计决策：
- * - 按日期滚动日志文件（audit-2024-01-01.log），避免单文件过大
- * - 每行一个 JSON，方便 grep/jq 等工具处理
- * - 同步写入（appendFileSync）：保证日志不丢失，代价是轻微的 I/O 阻塞
- *   （MCP Server 是低并发场景，同步写入可以接受）
  */
 @Injectable()
 export class AuditService {
@@ -63,7 +53,7 @@ export class AuditService {
   /**
    * 写入一条审计日志
    *
-   * 面试亮点：logParams 控制是否记录原始 SQL。
+   * logParams 控制是否记录原始 SQL。
    * { ...entry, sql: undefined } 展开后 sql 字段值为 undefined，
    * JSON.stringify 会自动忽略值为 undefined 的字段，
    * 所以日志文件里不会出现 "sql": null 这样的噪音字段。
@@ -83,7 +73,7 @@ export class AuditService {
   /**
    * 计算 SQL 的短哈希，用于日志关联
    *
-   * 面试亮点：为什么用 SHA256 而不是直接记录 SQL？
+   * 为什么用 SHA256 而不是直接记录 SQL？
    * 1. 隐私：哈希不可逆，无法从哈希还原出原始 SQL
    * 2. 关联：同一条 SQL 多次执行，哈希相同，可以统计执行频率
    * 3. 简洁：只取前 8 位（hex），碰撞概率极低（1/2^32），日志更紧凑

@@ -62,6 +62,38 @@ claude mcp add mysql node /path/to/mysql-mcp-nest/dist/main.js \
   mysql  connected
 ```
 
+### 在 Codex 中配置
+
+先构建项目：
+
+```bash
+npm run build
+```
+
+使用 `codex mcp add` 命令注册到 Codex：
+
+```bash
+codex mcp add mysql \
+  --env DB_HOST=127.0.0.1 \
+  --env DB_PORT=3306 \
+  --env DB_USER=root \
+  --env DB_PASSWORD=your_password \
+  --env DB_DATABASE=your_database \
+  --env PERMISSION_MODE=read_write \
+  --env AUDIT_LOG_ENABLED=true \
+  --env AUDIT_LOG_DIR=/path/to/mysql-mcp-nest/logs \
+  -- node /path/to/mysql-mcp-nest/dist/main.js
+```
+
+验证配置是否写入成功：
+
+```bash
+codex mcp list
+codex mcp get mysql
+```
+
+注册后重启 Codex，或重新开启一个 Codex 会话，让 MCP 配置生效。
+
 连接成功后即可直接使用：
 
 ```

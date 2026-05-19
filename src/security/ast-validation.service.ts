@@ -3,21 +3,11 @@ import { Parser, AST } from 'node-sql-parser';
 
 /**
  * SQL 语句类型枚举
- *
- * 面试亮点：用 union type 而不是 enum，避免 TypeScript enum 的运行时开销，
- * 同时保留类型安全。调用方传错类型编译期就报错，不会等到运行时才发现。
  */
 export type SqlStatementType = 'select' | 'insert' | 'update' | 'delete' | 'ddl' | 'explain';
 
 /**
  * 危险函数黑名单
- *
- * 面试亮点：用 Set 而不是 Array。
- * - Array.includes() 是 O(n) 线性查找
- * - Set.has() 是 O(1) 哈希查找
- * 黑名单越长，Set 的优势越明显。这里虽然条目少，但体现了对数据结构选型的意识。
- *
- * 不这样做的后果：随着黑名单扩展，每次校验都要遍历整个数组，性能退化。
  */
 const DANGEROUS_FUNCTIONS = new Set([
   'SLEEP',        // 让数据库挂起 N 秒，常用于盲注探测
@@ -31,10 +21,6 @@ const DANGEROUS_FUNCTIONS = new Set([
 
 /**
  * 系统数据库黑名单
- *
- * 这四个库是 MySQL 内置的元数据库，包含用户权限、表结构、性能数据等敏感信息。
- * 写操作一律禁止；SELECT 查询 information_schema 是合法的（用于探索表结构），
- * 所以 validateSystemDb 提供了 allowReadSystemDb 参数来区分读写场景。
  */
 const SYSTEM_DATABASES = new Set([
   'mysql',               // 存储用户账号、权限
@@ -63,7 +49,7 @@ export interface ValidationResult {
 /**
  * AST 级 SQL 校验服务 —— 整个项目的安全核心
  *
- * 面试亮点：为什么用 AST 而不是正则/关键字匹配？
+ * 为什么用 AST 而不是正则/关键字匹配？
  *
  * 关键字匹配的致命缺陷：
  *   SELECT * FROM users WHERE id=1; DROP TABLE users; --
@@ -80,10 +66,6 @@ export interface ValidationResult {
 export class AstValidationService {
   /**
    * Parser 实例在服务初始化时创建一次，后续复用。
-   *
-   * 面试亮点：避免在每次 validate() 调用时 new Parser()。
-   * Parser 初始化有一定开销（加载语法规则），复用实例可以显著降低高并发下的 GC 压力。
-   * NestJS 的 @Injectable() 默认是单例，天然保证了这一点。
    */
   private readonly parser = new Parser();
 
@@ -111,7 +93,6 @@ export class AstValidationService {
     // Step 2: 禁止多语句
     // node-sql-parser 遇到分号分隔的多条语句时返回数组。
     // 多语句是 SQL 注入的经典手法：SELECT 1; DROP TABLE users;
-    // 面试亮点：Array.isArray() 是 O(1) 的类型判断，比 instanceof 更可靠（跨 realm 安全）。
     if (Array.isArray(ast)) {
       return { valid: false, error: 'Multiple statements are not allowed' };
     }
@@ -135,7 +116,6 @@ export class AstValidationService {
     }
 
     // Step 4: 按语句类型执行具体的结构性规则
-    // 面试亮点：switch 比 if-else if 链更清晰，且 V8 对 switch 有跳转表优化。
     switch (actualType) {
       case 'select':
         return this.validateSelect(node);
@@ -146,7 +126,6 @@ export class AstValidationService {
       case 'delete':
         return this.validateDelete(node, options);
       case 'drop':
-        // DROP 需要额外的配置开关，双重保险：PERMISSION_MODE=full + ALLOW_DROP=true
         if (!options.allowDrop) {
           return { valid: false, error: 'DROP is disabled. Set ALLOW_DROP=true to enable' };
         }
@@ -169,7 +148,7 @@ export class AstValidationService {
   /**
    * SELECT 语句专项校验
    *
-   * 面试亮点：SELECT 看似只读，但有多种方式造成危害：
+   * SELECT 看似只读，但有多种方式造成危害：
    * 1. UNION 可以拼接其他表的数据，实现越权读取
    * 2. INTO OUTFILE 可以把查询结果写到服务器磁盘
    * 3. SLEEP/BENCHMARK 可以造成 DoS
@@ -182,7 +161,7 @@ export class AstValidationService {
     }
 
     // 禁止 INTO OUTFILE/DUMPFILE
-    // 面试亮点：node-sql-parser 对所有 SELECT 都会生成 into: { position: null }，
+    // node-sql-parser 对所有 SELECT 都会生成 into: { position: null }，
     // 所以不能直接判断 node.into 是否存在（永远为 truthy）。
     // 必须检查 position 字段是否为 'outfile' 或 'dumpfile'，这是一个需要阅读源码才能发现的细节。
     // 不这样做的后果：SELECT 1 这样最简单的查询也会被误拦截（我们踩过这个坑）。
@@ -261,7 +240,7 @@ export class AstValidationService {
    *
    * @param allowReadSystemDb SELECT 场景传 true，允许读 information_schema
    *
-   * 面试亮点：同一个方法通过参数控制行为，避免写两个几乎相同的方法。
+   * 同一个方法通过参数控制行为，避免写两个几乎相同的方法。
    * 这是"开闭原则"的体现：对扩展开放（加参数），对修改关闭（不改核心逻辑）。
    */
   private validateSystemDb(node: any, allowReadSystemDb = false): ValidationResult {
@@ -288,13 +267,13 @@ export class AstValidationService {
   /**
    * 递归遍历 AST，查找危险函数调用
    *
-   * 面试亮点：为什么要递归遍历而不是只检查顶层？
+   * 为什么要递归遍历而不是只检查顶层？
    * 危险函数可能出现在任意嵌套位置：
    *   SELECT * FROM users WHERE id = (SELECT SLEEP(5))
    *   SELECT * FROM users WHERE name = CONCAT(SLEEP(1), 'x')
    * 只检查顶层会被嵌套调用绕过。
    *
-   * 面试亮点：Object.values() 遍历所有属性值，配合递归实现深度优先遍历。
+   * Object.values() 遍历所有属性值，配合递归实现深度优先遍历。
    * 找到第一个危险函数就立即返回（短路），不继续遍历，节省性能。
    */
   private findDangerousFunction(node: any): string | null {
@@ -328,7 +307,7 @@ export class AstValidationService {
   /**
    * 通用的 AST 节点类型查找方法
    *
-   * 面试亮点：抽象出通用的树遍历方法，checkSubqueryWrites 复用它。
+   * 抽象出通用的树遍历方法，checkSubqueryWrites 复用它。
    * 如果未来需要检测其他类型的节点，直接传不同的 types 集合即可，不需要新写遍历逻辑。
    * 这是"单一职责 + 复用"的体现。
    *
@@ -349,13 +328,10 @@ export class AstValidationService {
   /**
    * 检测恒等 WHERE 条件
    *
-   * 面试亮点：覆盖了三种常见的恒等写法：
+   * 覆盖了三种常见的恒等写法：
    * 1. WHERE true        → AST type='bool', value=true
    * 2. WHERE 1           → AST type='number', value=1
    * 3. WHERE 1=1         → AST binary_expr, left.value === right.value
-   *
-   * 不这样做的后果：AI 可能生成 WHERE 1=1 来"满足"WHERE 检查，
-   * 实际上等同于全表操作，绕过了 requireWhere 的保护。
    */
   private checkAlwaysTrueWhere(where: any): ValidationResult {
     if (!where) return { valid: true };
@@ -380,7 +356,7 @@ export class AstValidationService {
   /**
    * 从 AST 节点中提取所有涉及的表信息（含数据库名）
    *
-   * 面试亮点：SQL 中表的来源有多种形式：
+   * SQL 中表的来源有多种形式：
    * - FROM 子句：SELECT * FROM db.table
    * - INSERT INTO：INSERT INTO db.table
    * - UPDATE：UPDATE db.table SET ...

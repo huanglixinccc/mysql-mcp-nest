@@ -12,23 +12,6 @@ import { AuditService } from '../security/audit.service';
 
 /**
  * MCP 工具请求分发器 —— 整个项目的"大脑"
- *
- * 面试亮点：ToolsHandler 是典型的"门面模式"（Facade Pattern）。
- *
- * 它把复杂的调用链（权限检查 → SQL 校验 → 执行 → 审计）
- * 封装成一个统一的 handle(toolName, args) 接口，
- * 调用方（McpService）不需要知道内部有多少个服务在协作。
- *
- * 依赖注入了 10 个服务，但每个服务职责单一：
- * - ConfigService：读配置
- * - QueryService / DmlService / DdlService / SchemaService / ExplainService / TransactionService：执行
- * - AstValidationService：SQL 安全校验
- * - PermissionService：操作权限检查
- * - AuditService：审计日志
- *
- * 不这样做的后果：如果把所有逻辑都写在一个类里，
- * 这个类会变成几千行的"上帝类"（God Class），
- * 难以测试、难以维护、难以理解。
  */
 @Injectable()
 export class ToolsHandler {
@@ -47,26 +30,6 @@ export class ToolsHandler {
 
   /**
    * 统一入口：执行工具调用并记录审计日志
-   *
-   * 面试亮点：handle() 用 try/catch/finally 实现了"横切关注点"（Cross-Cutting Concern）。
-   *
-   * 审计日志是一个横切关注点：无论哪个工具被调用、成功还是失败，
-   * 都需要记录日志。如果在每个 handleXxx 方法里各自记录，
-   * 就会有大量重复代码，且容易遗漏（如新增工具时忘记加日志）。
-   *
-   * finally 块的关键作用：
-   * - 成功时：success=true，error=undefined，result 有值
-   * - 失败时：success=false，error=err.message，result=undefined
-   * 无论哪种情况，finally 都会执行，保证审计日志不丢失。
-   *
-   * 面试亮点：durationMs = Date.now() - start
-   * start 在 try 之前记录，durationMs 在 finally 里计算，
-   * 这样无论成功还是失败，都能记录到准确的执行耗时。
-   *
-   * result?.rowCount ?? result?.affectedRows：
-   * - SELECT 返回 rowCount（查询了多少行）
-   * - DML 返回 affectedRows（影响了多少行）
-   * 用可选链 + 空值合并，兼容两种结果结构，不需要判断工具类型。
    */
   async handle(toolName: string, args: Record<string, any>): Promise<any> {
     const start = Date.now();
@@ -100,16 +63,6 @@ export class ToolsHandler {
 
   /**
    * 工具名到处理方法的路由
-   *
-   * 面试亮点：switch 比 if-else if 链更清晰，
-   * 且 V8 引擎对 switch(string) 有哈希表优化，O(1) 查找。
-   *
-   * Schema 类工具（list_databases、list_tables、describe_table）
-   * 不需要 SQL 校验，直接调用 SchemaService，逻辑简单，不单独抽方法。
-   * DML/DDL/事务类工具逻辑复杂（需要权限检查 + SQL 校验），单独抽 handleXxx 方法。
-   *
-   * 不这样做的后果：如果不用 dispatch 分发，handle() 方法会变成一个
-   * 几百行的巨型 switch，可读性极差。
    */
   private async dispatch(toolName: string, args: Record<string, any>): Promise<any> {
     switch (toolName) {
@@ -136,17 +89,6 @@ export class ToolsHandler {
 
   /**
    * SELECT 查询处理
-   *
-   * 面试亮点：安全校验的顺序很重要：
-   * 1. checkDb：先检查数据库白名单（快速失败，不需要解析 SQL）
-   * 2. astValidator.validate：再做 AST 校验（相对耗时）
-   * 3. query.query：最后才执行（最耗时）
-   *
-   * 这是"快速失败"原则：把最便宜的检查放在最前面，
-   * 一旦失败立即返回，不浪费后续步骤的资源。
-   *
-   * SELECT 不需要权限检查（read_only 模式也允许 SELECT），
-   * 所以这里没有 permission.canExecuteWrite() 的调用。
    */
   private async handleQuery(args: Record<string, any>) {
     const { sql, params = [], database, limit } = args;
@@ -158,15 +100,6 @@ export class ToolsHandler {
 
   /**
    * DML 执行处理（INSERT / UPDATE / DELETE）
-   *
-   * 面试亮点：DML 的校验链比 SELECT 多了两步：
-   * 1. permission.canExecuteWrite()：权限检查（read_only 模式直接拒绝）
-   * 2. detectDmlType()：检测语句类型，传给 astValidator 做类型门控
-   * 3. requireWhere：UPDATE/DELETE 强制要求 WHERE 子句
-   *
-   * detectDmlType 用字符串前缀检测而不是 AST 解析，
-   * 因为这里只需要粗粒度的类型判断（insert/update/delete），
-   * 精确的 AST 校验由 astValidator.validate 完成，不需要解析两次。
    */
   private async handleExecute(args: Record<string, any>) {
     const { sql, params = [], database } = args;
@@ -184,17 +117,6 @@ export class ToolsHandler {
 
   /**
    * DDL 执行处理（CREATE / ALTER / DROP / TRUNCATE）
-   *
-   * 面试亮点：DDL 有最严格的校验链，体现了"纵深防御"（Defense in Depth）：
-   *
-   * 第一道：ENABLE_DDL 配置开关（快速失败）
-   * 第二道：permission.canExecuteDDL()（PERMISSION_MODE=full 双重条件）
-   * 第三道：数据库白名单检查
-   * 第四道：AST 校验（包含 allowDrop、allowTruncate 的额外开关）
-   *
-   * 四道防线独立，任意一道失败都会拒绝请求。
-   * 即使某道防线被绕过（如配置错误），其他防线仍然有效。
-   * 这是安全设计中"不依赖单点防御"的体现。
    */
   private async handleDdl(args: Record<string, any>) {
     const { sql, database } = args;
@@ -219,10 +141,6 @@ export class ToolsHandler {
 
   /**
    * EXPLAIN 分析处理
-   *
-   * 面试亮点：EXPLAIN 复用了 SELECT 的 AST 校验（expectedType='select'），
-   * 因为 EXPLAIN 的参数就是一条 SELECT 语句。
-   * EXPLAIN 本身不修改数据，所以不需要权限检查。
    */
   private async handleExplain(args: Record<string, any>) {
     const { sql, database } = args;
@@ -235,20 +153,6 @@ export class ToolsHandler {
 
   /**
    * 事务执行处理
-   *
-   * 面试亮点：v1 版本的事务只允许 INSERT 语句，这是有意为之的限制。
-   *
-   * 为什么 v1 只允许 INSERT？
-   * - 批量插入是最常见的事务场景（如订单 + 订单明细同时插入）
-   * - UPDATE/DELETE 在事务里风险更高（可能影响大量行）
-   * - v1 先支持最安全的子集，后续版本再逐步放开
-   *
-   * 这是"渐进式开放"的设计哲学：
-   * 宁可功能少一点，也要保证安全；
-   * 功能可以后加，数据丢了找不回来。
-   *
-   * 每条语句都单独做 AST 校验，而不是整体校验，
-   * 保证事务里的每一条语句都是合法的 INSERT。
    */
   private async handleTransaction(args: Record<string, any>) {
     const { statements, database } = args;
@@ -270,10 +174,8 @@ export class ToolsHandler {
   /**
    * 数据库白名单检查的包装方法
    *
-   * 面试亮点：把 permission.checkDatabase() 的结果转换为异常抛出，
+   * 把 permission.checkDatabase() 的结果转换为异常抛出，
    * 统一了错误处理方式（调用方只需要 try/catch，不需要判断返回值）。
-   * 这是"命令查询分离"（CQS）原则的变体：
-   * 检查失败时抛异常，而不是返回错误对象，让调用链更简洁。
    */
   private checkDb(database?: string) {
     const check = this.permission.checkDatabase(database);
@@ -282,15 +184,6 @@ export class ToolsHandler {
 
   /**
    * 检测 DML 语句类型（粗粒度，用于传给 AST 校验器）
-   *
-   * 面试亮点：用 trimStart().toLowerCase() + startsWith() 而不是正则，
-   * 因为这里只需要判断语句的第一个关键字，字符串操作比正则更快、更直观。
-   *
-   * 为什么不直接用 AST 解析来检测类型？
-   * AST 解析会在 astValidator.validate() 里做，这里提前检测是为了
-   * 给 validate() 传入正确的 expectedType 参数，形成"类型门控"。
-   * 如果 detectDmlType 返回 'unknown'，validate() 会因为类型不匹配而拒绝，
-   * 这是一个额外的安全保障。
    */
   private detectDmlType(sql: string): string {
     const trimmed = sql.trimStart().toLowerCase();
