@@ -99,3 +99,31 @@ codex mcp get mysql
 ```
 列出 your_database 中的所有表
 ```
+
+### 在 Cursor 中配置
+
+项目已包含 `.cursor/mcp.json`，Cursor 打开本仓库后会注册 `mysql` MCP Server：
+
+```json
+{
+  "mcpServers": {
+    "mysql": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/dist/main.js"],
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "AUDIT_LOG_DIR": "${workspaceFolder}/logs"
+      }
+    }
+  }
+}
+```
+
+使用前先构建项目，并确认 `.env` 里已填好 MySQL 连接信息：
+
+```bash
+npm run build
+```
+
+然后重启 Cursor，或在 Cursor Settings → MCP 中刷新/启用 `mysql`。

@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "mysql": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/dist/main.js"],
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "AUDIT_LOG_DIR": "${workspaceFolder}/logs"
+      }
+    }
+  }
+}
